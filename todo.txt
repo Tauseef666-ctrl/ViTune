@@ -21,10 +21,13 @@ Local toolchain (temporary; safe to delete when builds are verified)
 [x] .toolchain/env.sh created (exports JAVA_HOME, ANDROID_HOME, PATH).
 [x] local.properties points to ./.sdk.
 [x] .gitignore now ignores /.toolchain/ and /.sdk.
-[ ] Android command-line tools installing into .sdk/cmdline-tools/latest.
-[ ] SDK packages to install: platform-tools, platforms;android-37,
+[x] Android command-line tools installed at .sdk/cmdline-tools/latest.
+[x] SDK packages installed: platform-tools, platforms;android-37.2,
     build-tools;37.0.0, ndk;30.0.16248370, cmake;4.1.2.
-[ ] Verify: source .toolchain/env.sh && ./gradlew --version
+[x] Gradle wrapper repaired/re-generated with official 9.9.3 wrapper jar
+    (upstream jar was missing Main-Class); network timeout raised to 120s.
+[x] Verify: source .toolchain/env.sh && ./gradlew --version
+[x] Baseline verify: ./gradlew help (configuration succeeds).
 
 0. Ground rules
 ---------------
