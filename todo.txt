@@ -1,0 +1,157 @@
+ViTune Cross-Platform Port - MASTER TODO
+========================================
+Started: 2026-12-03
+Goal: one Kotlin codebase -> Android app, Linux app, Windows app (web/wasm later),
+with shared releases published from GitHub tags.
+
+Repo state (done)
+-----------------
+[x] Fork created: https://github.com/Tauseef666-ctrl/ViTune
+[x] Local remote "origin"   -> https://github.com/Tauseef666-ctrl/ViTune.git
+[x] Local remote "upstream" -> https://github.com/bartoostveen/ViTune.git
+[x] Working branch: port/cross-platform
+[x] Session moved into: /home/tauseef-khan/git/web/ViTune
+[x] License preserved: GPL-3.0 (keep attribution to upstream authors)
+
+[x] This file created: todo.txt
+
+0. Ground rules
+---------------
+[ ] Never force-push port/cross-platform; merge upstream/master regularly.
+[ ] Keep Android build green at every step; port by extracting, not rewriting.
+[ ] Keep GPL-3.0 headers/attribution in copied files.
+[ ] Every phase ends with a runnable artifact + a note in RELEASES.md.
+
+1. Architecture decision (target shape)
+---------------------------------------
+[ ] Adopt Kotlin Multiplatform (KMP) + Compose Multiplatform.
+[ ] Targets:
+      - androidTarget           -> APK (arm64-v8a, x86_64)
+      - jvm("desktop") / jvm()  -> Linux + Windows (+ macOS bonus)
+      - wasmJs / js             -> later "every browser device" phase
+[ ] Module layout to create:
+      shared/core       models, enums, use-cases (pure Kotlin)
+      shared/data       SQLDelight DB, settings, cache abstraction
+      shared/network    Ktor providers (common/innertube/piped/lrclib/etc.)
+      shared/player     PlayerEngine interface + queue/metadata models
+      shared/ui         Compose Multiplatform screens/theme/navigation
+      androidApp        current app shell (Media3, WorkManager, Android Auto)
+      desktopApp        Compose Desktop window, tray, MPRIS/SMTC adapters
+      webApp            stretch target after desktop is stable
+[ ] Use dependency injection (Koin) with platform-specific modules.
+[ ] Keep upstream modules compiling while new shared modules are introduced.
+
+2. Android-only API audit + replacement map
+-------------------------------------------
+[ ] Media3 / ExoPlayer / MediaSession -> shared PlayerEngine; Android impl keeps Media3.
+[ ] Room Database.kt -> SQLDelight schemas + migration from existing Room DB.
+[ ] WorkManager / PrecacheService -> platform schedulers (Android WorkManager,
+    desktop coroutine/Quartz-style job runner).
+[ ] ContentResolver / local file picker -> Android impl + desktop file dialog adapter.
+[ ] Android Auto -> Android-only module; not in shared UI.
+[ ] Chaquopy Python 3.14 + yt-dlp -> shared providers first; desktop uses bundled
+    Python/yt-dlp sidecar or native HTTP extraction.
+[ ] QuickJS native qjs (app/src/main/cpp, CMakeLists.txt) ->
+    keep for Android; desktop uses a JVM JS runtime or remove if providers cover
+    the po-token/player-js challenge.
+[ ] Coil Android image loader -> Coil 3 KMP or Ktor-based image loader.
+[ ] DataStore/SharedPreferences -> multiplatform-settings.
+[ ] Dynamic Material You color -> Android adapter; desktop static/wallpaper adapter.
+[ ] Android manifest intent filters -> Android-only; desktop deep-link handler later.
+
+3. Shared domain layer
+----------------------
+[ ] Move pure models/enums from core/data to shared/core.
+[ ] Define repository interfaces: SongRepository, PlaylistRepository,
+    SearchRepository, LyricsRepository, CacheRepository.
+[ ] Make providers KMP-compatible, one at a time (proof: lrclib first):
+      providers/common, innertube, piped, github, kugou, sponsorblock, translate
+[ ] Replace Android-only Ktor engines with expect/actual engines
+    (OkHttp on Android, OkHttp/CIO on JVM).
+[ ] Move normalization/audio-processing preferences into shared settings.
+
+4. Persistence + cache
+----------------------
+[ ] Create SQLDelight schemas mirroring Room tables from app/schemas + Database.kt.
+[ ] Write Room -> SQLDelight one-time migration (export/import DB).
+[ ] Multiplatform settings mapping for DataPreferences.kt and PlayerPreferences.kt.
+[ ] Path abstraction: Android internal storage / Linux XDG_DATA_HOME /
+    Windows %APPDATA% / macOS Application Support.
+[ ] Disk cache metadata (ExoPlayerDiskCacheSize) shared; engine-specific cache impl.
+[ ] Offline playback: verify cached songs survive app restart on all platforms.
+
+5. Playback engine
+------------------
+[ ] Define common PlayerEngine API: play(uri), pause, stop, seek, setVolume,
+    queue/add/remove, nowPlaying Flow, state Flow, error Flow.
+[ ] Android: adapt existing PlayerService.kt/ExoPlayer behind PlayerEngine.
+[ ] Desktop: implement PlayerEngine with libmpv (preferred) or VLCJ; bundle native
+    library for Linux x86_64 and Windows x86_64.
+[ ] Desktop audio: volume/normalization, gapless, media keys.
+[ ] Linux integration: MPRIS2 D-Bus adapter (org.mpris.MediaPlayer2.vitune).
+[ ] Windows integration: SMTC/media-key adapter (later phase).
+[ ] Tray/mini-player: close-to-tray, play/pause from tray on desktop.
+
+6. UI migration
+---------------
+[ ] Move reusable Compose screens into shared/ui.
+[ ] Keep Android-only screens in androidApp (Android Auto settings, file picker).
+[ ] Replace compose/routing with KMP navigation (Decompose/Voyager or shared router).
+[ ] Theme: shared Material3 theme + platform accent extraction.
+[ ] Desktop window: responsive layout, keyboard shortcuts, drag-drop audio files.
+[ ] Accessibility: content descriptions, focus order, reduced motion.
+
+7. Build system
+---------------
+[ ] Add build-logic convention plugins for KMP modules.
+[ ] Clean gradle/libs.versions.toml: remove AGP-only deps from shared modules.
+[ ] Configure JDK toolchain (25, matching current gradle-daemon-jvm.properties).
+[ ] Desktop packaging tasks:
+      - Linux: AppImage + .deb (+ Flatpak manifest later)
+      - Windows: jpackage MSI/EXE (jre bundled)
+[ ] Resources: icons for Windows/Linux/Android from existing mipmaps.
+[ ] Ensure `./gradlew :androidApp:assembleDebug` still works upstream-style.
+
+8. CI/CD and releases
+---------------------
+[ ] GitHub Actions: detekt/ktlint + KMP unit tests on Linux/Windows.
+[ ] GitHub Actions: build Android release (arm64 + x86_64 APKs).
+[ ] GitHub Actions: build Linux AppImage/deb and Windows installer.
+[ ] Tag workflow: pushing v* creates GitHub Release with all artifacts + SHA256SUMS.
+[ ] Android signing via GitHub Secrets (keystore, alias, passwords).
+[ ] Release notes template + release-drafter config.
+[ ] Changelog: keep fastlane metadata in sync for F-Droid.
+[ ] Optional later: AUR package, Flatpak, Windows code signing, macOS build.
+
+9. Testing and parity
+---------------------
+[ ] Feature parity matrix (search, offline, lyrics, playlists, import, normalization).
+[ ] Shared unit tests for providers + repositories.
+[ ] Android instrumented smoke test.
+[ ] Desktop smoke test: play local file, play online stream, pause/next, MPRIS.
+[ ] Manual test checklist per OS committed as TESTING.md.
+
+10. Documentation
+-----------------
+[ ] Rewrite README.md for the fork (platforms, install, build from source).
+[ ] Add ARCHITECTURE.md with module diagram and data flow.
+[ ] Add CONTRIBUTING.md and PORTING.md (how to add a new target).
+[ ] Add RELEASES.md with version history for the fork.
+[ ] Keep upstream acknowledgments + GPL-3.0 notices intact.
+
+11. First sprint (do these next)
+--------------------------------
+[ ] Scaffold KMP skeleton: settings.gradle.kts includes shared/*, androidApp, desktopApp.
+[ ] Create shared/core with one migrated model (Song) + unit test.
+[ ] Migrate providers/lrclib to shared/network as proof of concept.
+[ ] Create desktopApp "Hello ViTune" Compose window.
+[ ] Wire desktop PlayerEngine to a local mpv executable playing a test file.
+[ ] Verify no regression in the Android build after each step.
+[ ] Commit each sprint step on port/cross-platform; push to fork origin.
+
+Notes / decisions log
+---------------------
+- 2026-12-03: Waydroid was evaluated as the quick way to run the unmodified APK,
+  but the chosen direction is a real KMP port per user request.
+- Upstream remote is bartoostveen/ViTune; fork is Tauseef666-ctrl/ViTune.
+- Do not delete the existing Android implementation; it becomes androidApp.
