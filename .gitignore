@@ -1,4 +1,5 @@
 /.sdk
+/.toolchain/
 *.iml
 .gradle
 /local.properties

@@ -15,6 +15,17 @@ Repo state (done)
 
 [x] This file created: todo.txt
 
+Local toolchain (temporary; safe to delete when builds are verified)
+--------------------------------------------------------------------
+[x] JDK 25.0.5.1+2 installed locally at .toolchain/jdk-25 (Temurin, x86_64).
+[x] .toolchain/env.sh created (exports JAVA_HOME, ANDROID_HOME, PATH).
+[x] local.properties points to ./.sdk.
+[x] .gitignore now ignores /.toolchain/ and /.sdk.
+[ ] Android command-line tools installing into .sdk/cmdline-tools/latest.
+[ ] SDK packages to install: platform-tools, platforms;android-37,
+    build-tools;37.0.0, ndk;30.0.16248370, cmake;4.1.2.
+[ ] Verify: source .toolchain/env.sh && ./gradlew --version
+
 0. Ground rules
 ---------------
 [ ] Never force-push port/cross-platform; merge upstream/master regularly.
