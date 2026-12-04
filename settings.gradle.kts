@@ -30,6 +30,10 @@ plugins {
 rootProject.name = "vitune"
 
 include(":app")
+include(":shared:core")
+include(":shared:network")
+include(":shared:player")
+include(":desktopApp")
 include(":core:data")
 include(":core:material-compat")
 include(":core:ui")

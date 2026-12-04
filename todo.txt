@@ -1,8 +1,11 @@
 ViTune Cross-Platform Port - MASTER TODO
 ========================================
 Started: 2026-12-03
+Last updated: 2026-12-04
 Goal: one Kotlin codebase -> Android app, Linux app, Windows app (web/wasm later),
 with shared releases published from GitHub tags.
+
+Status legend: [x] done   [~] in progress / partially done   [ ] not started
 
 Repo state (done)
 -----------------
@@ -29,42 +32,50 @@ Local toolchain (temporary; safe to delete when builds are verified)
 [x] Verify: source .toolchain/env.sh && ./gradlew --version
 [x] Baseline verify: ./gradlew help (configuration succeeds).
 
-0. Ground rules
----------------
-[ ] Never force-push port/cross-platform; merge upstream/master regularly.
-[ ] Keep Android build green at every step; port by extracting, not rewriting.
-[ ] Keep GPL-3.0 headers/attribution in copied files.
-[ ] Every phase ends with a runnable artifact + a note in RELEASES.md.
+0. Ground rules (adopted; ongoing)
+----------------------------------
+[x] Never force-push port/cross-platform; merge upstream/master regularly.
+[x] Keep Android build green at every step; port by extracting, not rewriting.
+[x] Keep GPL-3.0 headers/attribution in copied files.
+[~] Every phase ends with a runnable artifact + a note in RELEASES.md
+    (RELEASES.md not created yet).
 
 1. Architecture decision (target shape)
 ---------------------------------------
-[ ] Adopt Kotlin Multiplatform (KMP) + Compose Multiplatform.
-[ ] Targets:
-      - androidTarget           -> APK (arm64-v8a, x86_64)
-      - jvm("desktop") / jvm()  -> Linux + Windows (+ macOS bonus)
+[~] Adopt Kotlin Multiplatform (KMP) + Compose Multiplatform.
+    Current state: shared modules are plain Kotlin/JVM reusing the upstream
+    JVM providers; Compose Desktop UI is running. Real KMP plugin +
+    androidTarget wiring is still pending (see 11).
+[~] Targets:
+      - androidTarget           -> APK (arm64-v8a, x86_64)   [not wired yet]
+      - jvm("desktop") / jvm()  -> Linux (working), Windows pending
       - wasmJs / js             -> later "every browser device" phase
-[ ] Module layout to create:
-      shared/core       models, enums, use-cases (pure Kotlin)
-      shared/data       SQLDelight DB, settings, cache abstraction
-      shared/network    Ktor providers (common/innertube/piped/lrclib/etc.)
-      shared/player     PlayerEngine interface + queue/metadata models
-      shared/ui         Compose Multiplatform screens/theme/navigation
-      androidApp        current app shell (Media3, WorkManager, Android Auto)
-      desktopApp        Compose Desktop window, tray, MPRIS/SMTC adapters
-      webApp            stretch target after desktop is stable
+[~] Module layout:
+      shared/core       [x] created: Song, Album, Artist, Playlist, AudioStream,
+                        duration helpers + unit tests
+      shared/data       [ ] not started (SQLDelight DB, settings, cache)
+      shared/network    [x] created: InnertubeMusicService (search/stream resolve),
+                        YtDlp sidecar fallback
+      shared/player     [x] created: PlayerEngine API + FFmpeg/Java Sound engine
+      shared/ui         [ ] not started (UI currently lives in desktopApp)
+      androidApp        [ ] current module is still `app` (rename pending)
+      desktopApp        [x] created: Compose Desktop window, search + player bar
+      webApp            [ ] stretch target after desktop is stable
 [ ] Use dependency injection (Koin) with platform-specific modules.
-[ ] Keep upstream modules compiling while new shared modules are introduced.
+[~] Keep upstream modules compiling while new shared modules are introduced
+    (`./gradlew help` and provider/shared compilation pass).
 
 2. Android-only API audit + replacement map
 -------------------------------------------
-[ ] Media3 / ExoPlayer / MediaSession -> shared PlayerEngine; Android impl keeps Media3.
+[~] Media3 / ExoPlayer / MediaSession -> shared PlayerEngine; Android impl keeps Media3
+    (shared interface defined; Android adapter not written yet).
 [ ] Room Database.kt -> SQLDelight schemas + migration from existing Room DB.
 [ ] WorkManager / PrecacheService -> platform schedulers (Android WorkManager,
     desktop coroutine/Quartz-style job runner).
 [ ] ContentResolver / local file picker -> Android impl + desktop file dialog adapter.
 [ ] Android Auto -> Android-only module; not in shared UI.
-[ ] Chaquopy Python 3.14 + yt-dlp -> shared providers first; desktop uses bundled
-    Python/yt-dlp sidecar or native HTTP extraction.
+[~] Chaquopy Python 3.14 + yt-dlp -> shared providers first; desktop uses optional
+    yt-dlp sidecar fallback (VITUNE_YTDLP / PATH detection implemented).
 [ ] QuickJS native qjs (app/src/main/cpp, CMakeLists.txt) ->
     keep for Android; desktop uses a JVM JS runtime or remove if providers cover
     the po-token/player-js challenge.
@@ -75,9 +86,11 @@ Local toolchain (temporary; safe to delete when builds are verified)
 
 3. Shared domain layer
 ----------------------
-[ ] Move pure models/enums from core/data to shared/core.
-[ ] Define repository interfaces: SongRepository, PlaylistRepository,
-    SearchRepository, LyricsRepository, CacheRepository.
+[~] Move pure models/enums from core/data to shared/core (first pass done:
+    Song, Album, Artist, Playlist, AudioStream).
+[~] Define repository interfaces: SongRepository, PlaylistRepository,
+    SearchRepository, LyricsRepository, CacheRepository
+    (MusicService interface covers search + stream resolution; rest pending).
 [ ] Make providers KMP-compatible, one at a time (proof: lrclib first):
       providers/common, innertube, piped, github, kugou, sponsorblock, translate
 [ ] Replace Android-only Ktor engines with expect/actual engines
@@ -96,11 +109,13 @@ Local toolchain (temporary; safe to delete when builds are verified)
 
 5. Playback engine
 ------------------
-[ ] Define common PlayerEngine API: play(uri), pause, stop, seek, setVolume,
-    queue/add/remove, nowPlaying Flow, state Flow, error Flow.
+[~] Define common PlayerEngine API: play(uri), pause, stop, seek, setVolume,
+    queue/add/remove, nowPlaying Flow, state Flow, error Flow
+    (play/pause/resume/stop/seek/state done; volume/queue/error Flow pending).
 [ ] Android: adapt existing PlayerService.kt/ExoPlayer behind PlayerEngine.
-[ ] Desktop: implement PlayerEngine with libmpv (preferred) or VLCJ; bundle native
-    library for Linux x86_64 and Windows x86_64.
+[~] Desktop: implemented PlayerEngine with FFmpeg decode -> Java Sound PCM
+    (mpv/VLCJ were unavailable). Search + resolve verified, but googlevideo
+    returns 403 on media fetch, so end-to-end audio is still blocked.
 [ ] Desktop audio: volume/normalization, gapless, media keys.
 [ ] Linux integration: MPRIS2 D-Bus adapter (org.mpris.MediaPlayer2.vitune).
 [ ] Windows integration: SMTC/media-key adapter (later phase).
@@ -112,19 +127,22 @@ Local toolchain (temporary; safe to delete when builds are verified)
 [ ] Keep Android-only screens in androidApp (Android Auto settings, file picker).
 [ ] Replace compose/routing with KMP navigation (Decompose/Voyager or shared router).
 [ ] Theme: shared Material3 theme + platform accent extraction.
-[ ] Desktop window: responsive layout, keyboard shortcuts, drag-drop audio files.
+[~] Desktop window: initial Compose window with search, song list, player bar
+    (keyboard shortcuts and drag-drop audio files pending).
 [ ] Accessibility: content descriptions, focus order, reduced motion.
 
 7. Build system
 ---------------
 [ ] Add build-logic convention plugins for KMP modules.
 [ ] Clean gradle/libs.versions.toml: remove AGP-only deps from shared modules.
-[ ] Configure JDK toolchain (25, matching current gradle-daemon-jvm.properties).
-[ ] Desktop packaging tasks:
-      - Linux: AppImage + .deb (+ Flatpak manifest later)
-      - Windows: jpackage MSI/EXE (jre bundled)
+[x] Configure JDK toolchain (25, matching current gradle-daemon-jvm.properties).
+[~] Desktop packaging tasks:
+      - Linux: packageDeb target configured (not built/tested yet)
+      - Windows: packageMsi target configured (not built/tested yet)
+      - AppImage + Flatpak still pending
 [ ] Resources: icons for Windows/Linux/Android from existing mipmaps.
-[ ] Ensure `./gradlew :androidApp:assembleDebug` still works upstream-style.
+[ ] Ensure `./gradlew :androidApp:assembleDebug` still works upstream-style
+    (module still named `app`; only `help` verified so far).
 
 8. CI/CD and releases
 ---------------------
@@ -140,9 +158,12 @@ Local toolchain (temporary; safe to delete when builds are verified)
 9. Testing and parity
 ---------------------
 [ ] Feature parity matrix (search, offline, lyrics, playlists, import, normalization).
-[ ] Shared unit tests for providers + repositories.
+[~] Shared unit tests for providers + repositories (shared/core DurationTest added;
+    network/player tests pending).
 [ ] Android instrumented smoke test.
-[ ] Desktop smoke test: play local file, play online stream, pause/next, MPRIS.
+[~] Desktop smoke test: play local file, play online stream, pause/next, MPRIS.
+    Done: window smoke test, live search, stream resolve. Blocked: online audio
+    fetch returns HTTP 403 from googlevideo.
 [ ] Manual test checklist per OS committed as TESTING.md.
 
 10. Documentation
@@ -153,15 +174,21 @@ Local toolchain (temporary; safe to delete when builds are verified)
 [ ] Add RELEASES.md with version history for the fork.
 [ ] Keep upstream acknowledgments + GPL-3.0 notices intact.
 
-11. First sprint (do these next)
---------------------------------
-[ ] Scaffold KMP skeleton: settings.gradle.kts includes shared/*, androidApp, desktopApp.
-[ ] Create shared/core with one migrated model (Song) + unit test.
-[ ] Migrate providers/lrclib to shared/network as proof of concept.
-[ ] Create desktopApp "Hello ViTune" Compose window.
-[ ] Wire desktop PlayerEngine to a local mpv executable playing a test file.
-[ ] Verify no regression in the Android build after each step.
-[ ] Commit each sprint step on port/cross-platform; push to fork origin.
+11. First sprint (current)
+--------------------------
+[x] Scaffold skeleton: settings.gradle.kts includes shared/core, shared/network,
+    shared/player, desktopApp.
+[x] Create shared/core with migrated models (Song, Album, Artist, Playlist,
+    AudioStream) + unit test.
+[ ] Migrate providers/lrclib to shared/network as proof of concept
+    (network module currently wraps innertube + yt-dlp instead).
+[x] Create desktopApp Compose window (search UI + player bar, not just Hello).
+[~] Wire desktop PlayerEngine to real playback. mpv was unavailable, so this uses
+    FFmpeg + Java Sound. Blocked on googlevideo 403; next fix is client headers.
+[~] Verify no regression in the Android build after each step (`help` passes;
+    full assembleDebug not run yet).
+[ ] Commit each sprint step on port/cross-platform; push to fork origin
+    (new shared modules and desktopApp are still uncommitted).
 
 Notes / decisions log
 ---------------------
@@ -169,3 +196,13 @@ Notes / decisions log
   but the chosen direction is a real KMP port per user request.
 - Upstream remote is bartoostveen/ViTune; fork is Tauseef666-ctrl/ViTune.
 - Do not delete the existing Android implementation; it becomes androidApp.
+- 2026-12-03: Toolchain, SDK, Gradle wrapper repair committed (d780192c).
+- 2026-12-03: Added shared/core, shared/network, shared/player and desktopApp.
+  Compose Desktop window launches; live YouTube Music search returns results;
+  Innertube stream resolution returns a URL.
+- 2026-12-03: Playback blocked: FFmpeg gets HTTP 403 fetching the resolved
+  googlevideo URL. Likely needs the matching client User-Agent/headers or the
+  yt-dlp sidecar path. mpv/VLC were not installed, hence the FFmpeg engine.
+- 2026-12-04: Everything project-related lives in /home/tauseef-khan/git/web/ViTune.
+  Toolchain size: .toolchain ~304 MB, .sdk ~2.8 GB (both gitignored, removable).
+  Gradle distribution cache lives in ~/.gradle (shared, ~2.7 GB).
