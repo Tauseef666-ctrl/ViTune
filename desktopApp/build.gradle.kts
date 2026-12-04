@@ -32,7 +32,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi)
             packageName = "ViTune"
-            packageVersion = "1.2.7"
+            packageVersion = project.version.toString()
             description = "ViTune cross-platform music player"
             vendor = "ViTune contributors"
             copyright = "GPL-3.0"
