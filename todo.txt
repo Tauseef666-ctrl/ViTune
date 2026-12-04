@@ -18,6 +18,15 @@ Repo state (done)
 
 [x] This file created: todo.txt
 
+[x] GitHub Actions CI: shared tests, Android debug APK, Linux bundle smoke test
+    (.github/workflows/ci.yml).
+[x] Tag-driven release workflow for Android APK, Linux tar.gz/deb, Windows
+    zip/MSI + SHA256SUMS (.github/workflows/release.yml).
+[x] Desktop build can skip Android-only modules with -Pvitune.desktopOnly.
+[x] Helper-tool fetch scripts: scripts/fetch-tools.sh / fetch-tools.ps1.
+[x] README rewritten for the fork; RELEASES.md and TESTING.md added.
+[x] Optional Android release signing via ANDROID_KEYSTORE_* secrets.
+
 Local toolchain (temporary; safe to delete when builds are verified)
 --------------------------------------------------------------------
 [x] JDK 25.0.5.1+2 installed locally at .toolchain/jdk-25 (Temurin, x86_64).
@@ -38,7 +47,7 @@ Local toolchain (temporary; safe to delete when builds are verified)
 [x] Keep Android build green at every step; port by extracting, not rewriting.
 [x] Keep GPL-3.0 headers/attribution in copied files.
 [~] Every phase ends with a runnable artifact + a note in RELEASES.md
-    (RELEASES.md not created yet).
+    (RELEASES.md created; keep the version history updated).
 
 1. Architecture decision (target shape)
 ---------------------------------------
@@ -111,15 +120,18 @@ Local toolchain (temporary; safe to delete when builds are verified)
 ------------------
 [~] Define common PlayerEngine API: play(uri), pause, stop, seek, setVolume,
     queue/add/remove, nowPlaying Flow, state Flow, error Flow
-    (play/pause/resume/stop/seek/state done; volume/queue/error Flow pending).
+    (play/pause/resume/stop/seek/setVolume/state done; queue and error Flow pending).
 [ ] Android: adapt existing PlayerService.kt/ExoPlayer behind PlayerEngine.
 [x] Desktop: implemented PlayerEngine with FFmpeg decode -> Java Sound PCM
     (mpv/VLCJ were unavailable). Search + stream resolve + playback verified.
 [x] Desktop stream resolver: yt-dlp sidecar (with Deno for JS challenges and
     optional cookies.txt) produces fully streamable URLs; Innertube direct URL
     remains as fallback. Without cookies YouTube may demand bot verification.
-[ ] Desktop audio: volume/normalization, gapless, media keys.
-[ ] Linux integration: MPRIS2 D-Bus adapter (org.mpris.MediaPlayer2.vitune).
+[~] Desktop audio: volume done (MPRIS + engine gain); normalization, gapless
+    and global media keys still pending.
+[x] Linux integration: MPRIS2 D-Bus adapter (org.mpris.MediaPlayer2.vitune).
+    Play/Pause/Stop/Next/Previous/Seek/SetPosition/Volume, metadata and
+    PropertiesChanged/Seeked signals verified on a private D-Bus session.
 [ ] Windows integration: SMTC/media-key adapter (later phase).
 [ ] Tray/mini-player: close-to-tray, play/pause from tray on desktop.
 
@@ -141,19 +153,27 @@ Local toolchain (temporary; safe to delete when builds are verified)
 [~] Desktop packaging tasks:
       - Linux: packageDeb target configured; createDistributable builds and the
         bundled ViTune binary passes the smoke test under Xvfb.
-      - Windows: packageMsi target configured (not built/tested yet)
+      - Windows: packageMsi target configured; built in CI (needs WiX 3),
+        not manually tested on Windows yet.
       - AppImage + Flatpak still pending
-[ ] Resources: icons for Windows/Linux/Android from existing mipmaps.
+[x] Resources: Linux/Windows icons generated from the existing Android launcher
+    icon (desktopApp/icons/icon.png, icon.ico).
+[ ] macOS icon and any platform-specific branding.
 [x] Ensure `./gradlew :app:assembleDebug` still works upstream-style.
     app-debug.apk built successfully (~55 MB) with NDK/Chaquopy/QuickJS.
 
 8. CI/CD and releases
 ---------------------
-[ ] GitHub Actions: detekt/ktlint + KMP unit tests on Linux/Windows.
-[ ] GitHub Actions: build Android release (arm64 + x86_64 APKs).
-[ ] GitHub Actions: build Linux AppImage/deb and Windows installer.
-[ ] Tag workflow: pushing v* creates GitHub Release with all artifacts + SHA256SUMS.
-[ ] Android signing via GitHub Secrets (keystore, alias, passwords).
+[x] GitHub Actions: detekt/ktlint + KMP unit tests on Linux/Windows.
+    (Shared unit tests run on Linux in CI; detekt runs as part of the build.
+    Windows test coverage still to add.)
+[x] GitHub Actions: build Android release (arm64 + x86_64 APKs).
+[x] GitHub Actions: build Linux AppImage/deb and Windows installer.
+    (Linux deb + tar.gz and Windows MSI + zip; AppImage still pending.)
+[x] Tag workflow: pushing v* creates GitHub Release with all artifacts + SHA256SUMS.
+[~] Android signing via GitHub Secrets (keystore, alias, passwords).
+    Pipeline support is in place; secrets are not configured yet, so published
+    release APKs are currently unsigned.
 [ ] Release notes template + release-drafter config.
 [ ] Changelog: keep fastlane metadata in sync for F-Droid.
 [ ] Optional later: AUR package, Flatpak, Windows code signing, macOS build.
@@ -166,16 +186,20 @@ Local toolchain (temporary; safe to delete when builds are verified)
 [ ] Android instrumented smoke test.
 [~] Desktop smoke test: play local file, play online stream, pause/next, MPRIS.
     Done: window smoke test, live search, stream resolve, online playback with
-    advancing position. Pause/next/MPRIS still pending.
-[ ] Manual test checklist per OS committed as TESTING.md.
+    advancing position, pause/resume/seek, MPRIS export and control calls.
+    Still pending: local-file playback, queue next/previous through the real UI,
+    and long-running playback.
+[~] Manual test checklist per OS committed as TESTING.md.
+    (Checklist committed; the per-OS runs have not all been executed yet.)
 
 10. Documentation
 -----------------
-[ ] Rewrite README.md for the fork (platforms, install, build from source).
-[ ] Add ARCHITECTURE.md with module diagram and data flow.
+[x] Rewrite README.md for the fork (platforms, install, build from source).
+[x] Add ARCHITECTURE.md with module diagram and data flow.
 [ ] Add CONTRIBUTING.md and PORTING.md (how to add a new target).
-[ ] Add RELEASES.md with version history for the fork.
-[ ] Keep upstream acknowledgments + GPL-3.0 notices intact.
+[x] Add RELEASES.md with version history for the fork.
+[x] Manual test checklist committed as TESTING.md.
+[x] Keep upstream acknowledgments + GPL-3.0 notices intact.
 
 11. First sprint (current)
 --------------------------
@@ -217,6 +241,16 @@ Notes / decisions log
   testing were exported from Brave to ~/.config/vitune/cookies.txt.
   Environment: VITUNE_YTDLP, VITUNE_COOKIES, VITUNE_FFMPEG, VITUNE_YTDLP_DEBUG.
   `--play=lofi` smoke test now reaches PLAYING with an advancing position.
+- 2026-12-04: Fixed a yt-dlp deadlock: stdout was read only after waitFor, so a
+  timed-out process blocked forever. Output is now drained concurrently and the
+  process is killed before await. Also default to --force-ipv4 because this
+  network advertises IPv6 but cannot reach YouTube over it (yt-dlp hung at
+  "Downloading webpage"; IPv4 resolved in seconds).
+- 2026-12-04: Linux MPRIS2 integration added with dbus-java 5.2.2. The jpackage
+  runtime must include jdk.security.auth for EXTERNAL SASL auth. Tested with
+  dbus-run-session + gdbus: service discovery, metadata, play/pause, seek and
+  PropertiesChanged signals all work. DesktopEntry is "ViTune-ViTune" to match
+  the .desktop filename generated by jpackage (<package>-<launcher>.desktop).
 - 2026-12-04: Everything project-related lives in /home/tauseef-khan/git/web/ViTune.
   Toolchain size: .toolchain ~304 MB, .sdk ~2.8 GB (both gitignored, removable).
   Gradle distribution cache lives in ~/.gradle (shared, ~2.7 GB).

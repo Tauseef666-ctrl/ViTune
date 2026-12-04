@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
@@ -36,6 +37,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import app.vitune.desktop.mpris.MprisControls
+import app.vitune.desktop.mpris.MprisService
 import app.vitune.shared.core.model.Song
 import app.vitune.shared.core.model.formatDuration
 import app.vitune.shared.network.InnertubeMusicService
@@ -107,6 +111,24 @@ fun main(args: Array<String>) {
         return
     }
 
+    if (args.contains("--mpris-smoke")) {
+        val holdMs = args.firstOrNull { it.startsWith("--mpris-hold=") }
+            ?.removePrefix("--mpris-hold=")
+            ?.toLongOrNull()
+            ?: 0
+        runCli {
+            val player = FfmpegPlayerEngine()
+            val mpris = MprisService(player)
+            val ready = mpris.start().await()
+            println(if (ready) "MPRIS_OK ${MprisService.BUS_NAME}" else "MPRIS_UNAVAILABLE")
+            if (ready && holdMs > 0) delay(holdMs)
+            mpris.close()
+            player.release()
+            if (!ready) exitProcess(1)
+        }
+        return
+    }
+
     args.firstOrNull { it.startsWith("--ytdlp=") }
         ?.removePrefix("--ytdlp=")
         ?.takeIf(String::isNotBlank)
@@ -116,6 +138,49 @@ fun main(args: Array<String>) {
                 println("YTDLP ${ytDlp.diagnostics}")
                 val url = ytDlp.getAudioUrl(videoId)
                 println(if (url != null) "YTDLP_OK ${url.take(80)}" else "YTDLP_NULL")
+            }
+            return
+        }
+
+    args.firstOrNull { it.startsWith("--mpris-play=") }
+        ?.removePrefix("--mpris-play=")
+        ?.takeIf(String::isNotBlank)
+        ?.let { query ->
+            val holdMs = args.firstOrNull { it.startsWith("--mpris-hold=") }
+                ?.removePrefix("--mpris-hold=")
+                ?.toLongOrNull()
+                ?: 20_000
+
+            runCli {
+                val service = InnertubeMusicService()
+                val song = service.searchSongs(query).getOrThrow().firstOrNull()
+                    ?: error("No song found for $query")
+                val stream = service.resolveAudioStream(song.id).getOrThrow()
+                val player = FfmpegPlayerEngine()
+                val mpris = MprisService(player)
+
+                mpris.controls = MprisControls(
+                    play = player::resume,
+                    pause = player::pause,
+                    toggle = {
+                        if (player.state.value.isPlaying) player.pause() else player.resume()
+                    },
+                    stop = player::stop,
+                    seek = player::seekTo
+                )
+
+                val ready = mpris.start().await()
+                println(if (ready) "MPRIS_OK ${MprisService.BUS_NAME}" else "MPRIS_UNAVAILABLE")
+                println("MPRIS_TRACK ${song.title}")
+
+                try {
+                    player.play(stream, song)
+                    delay(holdMs)
+                    println("MPRIS_STATE ${player.state.value.status} ${player.state.value.positionMs}")
+                } finally {
+                    mpris.close()
+                    player.release()
+                }
             }
             return
         }
@@ -180,6 +245,18 @@ private fun runCli(block: suspend () -> Unit) {
     }
 }
 
+private fun raiseWindow() {
+    java.awt.Window.getWindows()
+        .filterIsInstance<java.awt.Frame>()
+        .firstOrNull { it.isVisible }
+        ?.let { window ->
+            window.isAlwaysOnTop = true
+            window.toFront()
+            window.requestFocus()
+            window.isAlwaysOnTop = false
+        }
+}
+
 @Composable
 private fun ViTuneApp(smokeTest: Boolean, onExit: () -> Unit) {
     val service = remember { InnertubeMusicService() }
@@ -192,6 +269,9 @@ private fun ViTuneApp(smokeTest: Boolean, onExit: () -> Unit) {
     var searching by remember { mutableStateOf(false) }
     var resolvingId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var queue by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var queueIndex by remember { mutableStateOf(-1) }
+    var mprisReady by remember { mutableStateOf(false) }
 
     DisposableEffect(player) {
         onDispose(player::release)
@@ -220,9 +300,11 @@ private fun ViTuneApp(smokeTest: Boolean, onExit: () -> Unit) {
         }
     }
 
-    fun play(song: Song) {
+    fun playSong(song: Song, source: List<Song> = songs) {
         if (resolvingId != null) return
 
+        queue = source
+        queueIndex = source.indexOfFirst { it.id == song.id }
         resolvingId = song.id
         error = null
 
@@ -231,6 +313,59 @@ private fun ViTuneApp(smokeTest: Boolean, onExit: () -> Unit) {
                 .onSuccess { player.play(it, song) }
                 .onFailure { error = it.message ?: "Could not resolve this song" }
             resolvingId = null
+        }
+    }
+
+    fun playNext() {
+        val next = queueIndex + 1
+        if (next in queue.indices) playSong(queue[next], queue)
+    }
+
+    fun playPrevious() {
+        val previous = queueIndex - 1
+        if (previous in queue.indices) {
+            playSong(queue[previous], queue)
+        } else {
+            player.seekTo(0)
+        }
+    }
+
+    val mpris = remember { MprisService(player) }
+
+    SideEffect {
+        mpris.controls = MprisControls(
+            canNext = queueIndex + 1 in queue.indices,
+            canPrevious = queueIndex - 1 in queue.indices || playback.song != null,
+            play = {
+                when {
+                    playback.isPaused -> player.resume()
+                    playback.isPlaying -> Unit
+                    playback.song != null -> playback.song?.let { playSong(it, queue) }
+                }
+            },
+            pause = player::pause,
+            toggle = {
+                when {
+                    playback.isPlaying -> player.pause()
+                    playback.isPaused -> player.resume()
+                    playback.song != null -> playback.song?.let { playSong(it, queue) }
+                }
+            },
+            stop = player::stop,
+            next = ::playNext,
+            previous = ::playPrevious,
+            seek = player::seekTo,
+            raise = ::raiseWindow,
+            quit = onExit
+        )
+    }
+
+    DisposableEffect(mpris) {
+        val result = mpris.start()
+        val job = scope.launch { mprisReady = result.await() }
+        onDispose {
+            job.cancel()
+            mpris.close()
         }
     }
 
@@ -244,7 +379,7 @@ private fun ViTuneApp(smokeTest: Boolean, onExit: () -> Unit) {
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = Background) {
             Column(modifier = Modifier.fillMaxSize()) {
-                Header()
+                Header(mprisReady)
 
                 Row(
                     modifier = Modifier
@@ -296,7 +431,7 @@ private fun ViTuneApp(smokeTest: Boolean, onExit: () -> Unit) {
                             songs = songs,
                             currentSongId = playback.song?.id,
                             resolvingId = resolvingId,
-                            onPlay = ::play
+                            onPlay = { playSong(it) }
                         )
                     }
                 }
@@ -311,7 +446,7 @@ private fun ViTuneApp(smokeTest: Boolean, onExit: () -> Unit) {
 }
 
 @Composable
-private fun Header() {
+private fun Header(mprisReady: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -349,6 +484,22 @@ private fun Header() {
         }
 
         Spacer(Modifier.weight(1f))
+
+        if (mprisReady) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF81C995))
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "MPRIS",
+                color = Muted,
+                fontSize = 12.sp
+            )
+            Spacer(Modifier.width(16.dp))
+        }
 
         Text(
             text = "Linux  •  Windows",

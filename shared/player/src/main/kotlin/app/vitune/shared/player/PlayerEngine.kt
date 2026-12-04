@@ -32,5 +32,6 @@ interface PlayerEngine {
     fun resume()
     fun stop()
     fun seekTo(positionMs: Long)
+    fun setVolume(volume: Double)
     fun release()
 }

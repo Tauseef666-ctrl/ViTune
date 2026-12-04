@@ -1,7 +1,10 @@
 package app.vitune.shared.network
 
 import app.vitune.shared.core.platform.ToolLocator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -33,21 +36,14 @@ class YtDlp(
 
     suspend fun getAudioUrl(videoId: String): String? = withContext(Dispatchers.IO) {
         val binary = executable ?: return@withContext null
+        val output = run(commandFor(binary, videoId)) ?: return@withContext null
 
-        val command = buildList {
-            add(binary)
-            add("--no-playlist")
-            add("--no-warnings")
-            add("--get-url")
-            add("--format")
-            add("bestaudio[ext=m4a]/bestaudio/best")
-            cookiesFile?.let {
-                add("--cookies")
-                add(it)
-            }
-            add("https://music.youtube.com/watch?v=$videoId")
+        output.lineSequence().firstOrNull {
+            it.startsWith("http://") || it.startsWith("https://")
         }
+    }
 
+    private suspend fun run(command: List<String>): String? {
         val process = try {
             ProcessBuilder(command)
                 .redirectErrorStream(true)
@@ -61,14 +57,11 @@ class YtDlp(
                 }
                 .start()
         } catch (_: Exception) {
-            return@withContext null
+            return null
         }
 
-        try {
-            // Solving the player JavaScript challenge can take several seconds,
-            // especially the first time Deno caches its runtime.
-            val finished = process.waitFor(120, TimeUnit.SECONDS)
-            val output = process.inputStream.bufferedReader().use { it.readText() }
+        return try {
+            val (finished, output) = readOutput(process)
 
             if (debug) {
                 System.err.println("[yt-dlp] command=${command.joinToString(" ")}")
@@ -78,19 +71,59 @@ class YtDlp(
                 System.err.println("[yt-dlp] output=${output.take(2_000)}")
             }
 
-            if (!finished) {
-                process.destroyForcibly()
-                return@withContext null
-            }
-
-            if (process.exitValue() != 0) return@withContext null
-
-            output.lineSequence().firstOrNull {
-                it.startsWith("http://") || it.startsWith("https://")
-            }
+            if (!finished || process.exitValue() != 0) null else output
         } finally {
             if (process.isAlive) process.destroyForcibly()
         }
+    }
+
+    private suspend fun readOutput(process: Process): Pair<Boolean, String> = coroutineScope {
+        // Consume stdout while the process runs. Waiting first with stdout
+        // still unread can deadlock if yt-dlp writes more than the pipe
+        // buffer, and it also blocks forever after a timeout.
+        val outputDeferred = async(Dispatchers.IO) {
+            process.inputStream.bufferedReader().use { it.readText() }
+        }
+
+        // Solving the player JavaScript challenge can take several seconds,
+        // especially the first time Deno caches its runtime.
+        val finished = process.waitFor(120, TimeUnit.SECONDS)
+        if (!finished) process.destroyForcibly()
+
+        // Killing the process can close the pipe mid-read, so treat a
+        // failed read as empty output instead of failing the resolve.
+        val output = try {
+            outputDeferred.await()
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (_: Exception) {
+            ""
+        }
+
+        finished to output
+    }
+
+    private fun commandFor(binary: String, videoId: String): List<String> = buildList {
+        add(binary)
+        add("--no-playlist")
+        add("--no-warnings")
+
+        // Many dual-stack networks advertise IPv6 but cannot actually reach
+        // YouTube over it, which makes yt-dlp hang while fetching the watch
+        // page. IPv4 is universally available; set VITUNE_YTDLP_IPV6=1 to
+        // keep IPv6 for IPv6-only setups.
+        if (System.getenv("VITUNE_YTDLP_IPV6").isNullOrBlank()) {
+            add("--force-ipv4")
+        }
+
+        add("--get-url")
+        add("--format")
+        add("bestaudio[ext=m4a]/bestaudio/best")
+        cookiesFile?.let {
+            add("--cookies")
+            add(it)
+        }
+        add("https://music.youtube.com/watch?v=$videoId")
     }
 
     companion object {

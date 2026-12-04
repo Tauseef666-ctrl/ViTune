@@ -22,6 +22,7 @@ import java.io.File
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
+import javax.sound.sampled.FloatControl
 import javax.sound.sampled.SourceDataLine
 
 /**
@@ -47,6 +48,9 @@ class FfmpegPlayerEngine(
     private var currentSong: Song? = null
     private var durationMs: Long? = null
     private var basePositionMs: Long = 0
+
+    @Volatile
+    private var volume: Double = 1.0
 
     override suspend fun play(stream: AudioStream, song: Song) = withContext(Dispatchers.IO) {
         startPlayback(stream, startMs = 0, song = song)
@@ -84,6 +88,11 @@ class FfmpegPlayerEngine(
         val target = positionMs.coerceIn(0, maxPosition)
 
         scope.launch { startPlayback(stream, target, song) }
+    }
+
+    override fun setVolume(volume: Double) {
+        this.volume = volume.coerceIn(0.0, 1.0)
+        line?.let(::applyVolume)
     }
 
     override fun release() {
@@ -154,6 +163,7 @@ class FfmpegPlayerEngine(
             val info = DataLine.Info(SourceDataLine::class.java, format)
             (AudioSystem.getLine(info) as SourceDataLine).also {
                 it.open(format)
+                applyVolume(it)
                 it.start()
             }
         } catch (exception: Exception) {
@@ -297,6 +307,18 @@ class FfmpegPlayerEngine(
             runCatching { it.stop() }
             runCatching { it.flush() }
             runCatching { it.close() }
+        }
+    }
+
+    private fun applyVolume(target: SourceDataLine) {
+        runCatching {
+            val control = target.getControl(FloatControl.Type.MASTER_GAIN) as FloatControl
+            val gain = if (volume <= 0.0) {
+                control.minimum
+            } else {
+                (20.0 * kotlin.math.log10(volume)).toFloat()
+            }
+            control.value = gain.coerceIn(control.minimum, control.maximum)
         }
     }
 

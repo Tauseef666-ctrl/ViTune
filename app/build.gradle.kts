@@ -74,6 +74,13 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+
+            // Sign tagged release builds when a keystore is provided by CI.
+            // Without the environment variable the APK stays unsigned so that
+            // local `assembleRelease` runs keep working.
+            if (System.getenv("ANDROID_NIGHTLY_KEYSTORE") != null) {
+                signingConfig = signingConfigs.getByName("ci")
+            }
         }
 
         create("nightly") {

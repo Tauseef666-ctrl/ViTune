@@ -18,6 +18,10 @@ dependencies {
     implementation(libs.kotlin.coroutines)
     implementation(libs.kotlin.coroutines.swing)
 
+    implementation(libs.dbus.core)
+    implementation(libs.dbus.transport.jnr)
+    runtimeOnly(libs.slf4j.simple)
+
     testImplementation(kotlin("test"))
 }
 
@@ -36,6 +40,19 @@ compose.desktop {
             description = "ViTune cross-platform music player"
             vendor = "ViTune contributors"
             copyright = "GPL-3.0"
+
+            // dbus-java authenticates with the EXTERNAL SASL mechanism, which
+            // lives in the jdk.security.auth module and is not part of the
+            // default jpackage runtime image.
+            modules("jdk.security.auth")
+
+            linux {
+                iconFile.set(project.file("icons/icon.png"))
+            }
+
+            windows {
+                iconFile.set(project.file("icons/icon.ico"))
+            }
         }
     }
 }

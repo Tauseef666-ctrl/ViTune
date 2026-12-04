@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - port/cross-platform
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=4"
+
+jobs:
+  shared:
+    name: Shared tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run shared unit tests
+        run: >-
+          ./gradlew -Pvitune.desktopOnly=true
+          :shared:core:test :shared:network:test :shared:player:test :desktopApp:test
+          --console=plain
+
+  android:
+    name: Android debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-37.2" \
+            "build-tools;37.0.0" \
+            "ndk;30.0.16248370" \
+            "cmake;4.1.2"
+          yes | sdkmanager --licenses > /dev/null
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Assemble debug APK
+        run: ./gradlew :app:assembleDebug --console=plain
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitune-android-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  desktop-windows:
+    name: Windows desktop bundle
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build distributable
+        shell: pwsh
+        run: ./gradlew -Pvitune.desktopOnly=true :desktopApp:createDistributable --console=plain
+
+      - name: Bundle helper tools
+        shell: pwsh
+        run: ./scripts/fetch-tools.ps1
+
+      - name: Verify bundled tools
+        shell: pwsh
+        run: |
+          $app = "desktopApp\build\compose\binaries\main\app\ViTune"
+          $tools = "$app\lib\app\tools"
+          $proc = Start-Process -FilePath "$app\bin\ViTune.exe" -ArgumentList "--tools" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "ViTune --tools failed with $($proc.ExitCode)" }
+          & "$tools\yt-dlp.exe" --version
+          & "$tools\deno.exe" --version | Select-Object -First 1
+          & "$tools\ffmpeg.exe" -version | Select-Object -First 1
+
+  desktop-linux:
+    name: Linux desktop bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build distributable
+        run: ./gradlew -Pvitune.desktopOnly=true :desktopApp:createDistributable --console=plain
+
+      - name: Bundle helper tools
+        run: scripts/fetch-tools.sh
+
+      - name: Smoke test the bundled app
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libasound2t64 dbus
+          desktopApp/build/compose/binaries/main/app/ViTune/bin/ViTune --tools
+          xvfb-run -a desktopApp/build/compose/binaries/main/app/ViTune/bin/ViTune --smoke-test
+
+      - name: Smoke test MPRIS
+        run: |
+          dbus-run-session -- \
+            desktopApp/build/compose/binaries/main/app/ViTune/bin/ViTune --mpris-smoke
