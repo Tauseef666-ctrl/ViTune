@@ -1,5 +1,6 @@
 package app.vitune.shared.network
 
+import app.vitune.shared.core.platform.ToolLocator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -23,6 +24,7 @@ class YtDlp(
     private val cookiesFile: String? = findCookiesFile()
 ) {
     private val debug: Boolean = !System.getenv("VITUNE_YTDLP_DEBUG").isNullOrBlank()
+
     val isAvailable: Boolean
         get() = executable != null
 
@@ -49,7 +51,14 @@ class YtDlp(
         val process = try {
             ProcessBuilder(command)
                 .redirectErrorStream(true)
-                .also(::augmentPath)
+                .also { builder ->
+                    ToolLocator.augmentPath(
+                        builder,
+                        additionalDirectories = executable?.let {
+                            File(it).parentFile?.absolutePath
+                        }?.let(::listOf).orEmpty()
+                    )
+                }
                 .start()
         } catch (_: Exception) {
             return@withContext null
@@ -63,7 +72,9 @@ class YtDlp(
 
             if (debug) {
                 System.err.println("[yt-dlp] command=${command.joinToString(" ")}")
-                System.err.println("[yt-dlp] finished=$finished exit=${if (finished) process.exitValue() else "timeout"}")
+                System.err.println(
+                    "[yt-dlp] finished=$finished exit=${if (finished) process.exitValue() else "timeout"}"
+                )
                 System.err.println("[yt-dlp] output=${output.take(2_000)}")
             }
 
@@ -82,71 +93,15 @@ class YtDlp(
         }
     }
 
-    private fun augmentPath(builder: ProcessBuilder) {
-        val pathKey = builder.environment().keys.firstOrNull {
-            it.equals("PATH", ignoreCase = true)
-        } ?: "PATH"
-
-        val separators = File.pathSeparator
-        val existing = builder.environment()[pathKey].orEmpty()
-        val workingDirectory = System.getProperty("user.dir").orEmpty()
-        val userHome = System.getProperty("user.home").orEmpty()
-
-        val extra = buildList {
-            executable?.let { File(it).parentFile?.absolutePath?.let(::add) }
-            add("$workingDirectory/.toolchain/bin")
-            add("$workingDirectory/tools")
-            add("$userHome/.local/bin")
-        }
-
-        builder.environment()[pathKey] = (extra + existing)
-            .filter(String::isNotBlank)
-            .distinct()
-            .joinToString(separators)
-    }
-
     companion object {
-        private fun findExecutable(): String? {
-            System.getenv("VITUNE_YTDLP")
-                ?.takeIf(String::isNotBlank)
-                ?.let(::File)
-                ?.takeIf(File::canExecute)
-                ?.let { return it.absolutePath }
-
-            val executableNames = if (isWindows) {
+        private fun findExecutable(): String? = ToolLocator.find(
+            envVar = "VITUNE_YTDLP",
+            names = if (ToolLocator.isWindows) {
                 listOf("yt-dlp.exe", "yt-dlp")
             } else {
                 listOf("yt-dlp")
             }
-
-            executableNames.firstOrNull(::isOnPath)?.let { return it }
-
-            val userHome = System.getProperty("user.home").orEmpty()
-            val workingDirectory = System.getProperty("user.dir").orEmpty()
-
-            val roots = buildList {
-                var directory: File? = File(workingDirectory).absoluteFile
-
-                repeat(6) {
-                    val current = directory ?: return@repeat
-                    add(current.absolutePath)
-                    directory = current.parentFile
-                }
-            }
-
-            val candidates = buildList {
-                add("$userHome/.local/bin/yt-dlp")
-                add("$userHome/.local/bin/yt-dlp.exe")
-
-                roots.forEach { root ->
-                    add("$root/.toolchain/bin/yt-dlp")
-                    add("$root/tools/yt-dlp")
-                    add("$root/tools/yt-dlp.exe")
-                }
-            }
-
-            return candidates.firstOrNull { File(it).canExecute() }
-        }
+        )
 
         fun findCookiesFile(): String? {
             System.getenv("VITUNE_COOKIES")
@@ -171,21 +126,5 @@ class YtDlp(
                 .filter(String::isNotBlank)
                 .firstOrNull { File(it).canRead() }
         }
-
-        private fun isOnPath(name: String): Boolean = try {
-            val process = ProcessBuilder(name, "--version")
-                .redirectErrorStream(true)
-                .start()
-
-            process.waitFor(3, TimeUnit.SECONDS) && process.exitValue() == 0
-        } catch (_: Exception) {
-            false
-        }
-
-        private val isWindows: Boolean
-            get() = System.getProperty("os.name")
-                .orEmpty()
-                .lowercase()
-                .contains("windows")
     }
 }

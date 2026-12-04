@@ -99,6 +99,14 @@ fun main(args: Array<String>) {
             return
         }
 
+    if (args.contains("--tools")) {
+        val ytDlp = YtDlp()
+        val player = FfmpegPlayerEngine()
+        println("TOOLS ${ytDlp.diagnostics} ${player.diagnostics}")
+        player.release()
+        return
+    }
+
     args.firstOrNull { it.startsWith("--ytdlp=") }
         ?.removePrefix("--ytdlp=")
         ?.takeIf(String::isNotBlank)
@@ -123,12 +131,13 @@ fun main(args: Array<String>) {
 
                 val stream = service.resolveAudioStream(song.id).getOrThrow()
                 val player = FfmpegPlayerEngine()
+                println("PLAY_STREAM ${stream.url.take(60)}")
 
                 try {
                     player.play(stream, song)
 
                     var lastPosition = -1L
-                    repeat(12) {
+                    repeat(24) {
                         delay(500)
                         val state = player.state.value
                         lastPosition = state.positionMs

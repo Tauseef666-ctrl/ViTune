@@ -2,6 +2,7 @@ package app.vitune.shared.player
 
 import app.vitune.shared.core.model.AudioStream
 import app.vitune.shared.core.model.Song
+import app.vitune.shared.core.platform.ToolLocator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,8 @@ import javax.sound.sampled.SourceDataLine
 class FfmpegPlayerEngine(
     private val ffmpegExecutable: String = findFfmpeg()
 ) : PlayerEngine {
+    val diagnostics: String
+        get() = "ffmpeg=$ffmpegExecutable"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutableState = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = mutableState.asStateFlow()
@@ -128,7 +131,17 @@ class FfmpegPlayerEngine(
         }
 
         val newProcess = try {
-            ProcessBuilder(command).start()
+            ProcessBuilder(command)
+                .also { builder ->
+                    ToolLocator.augmentPath(
+                        builder,
+                        additionalDirectories = File(ffmpegExecutable).parentFile
+                            ?.absolutePath
+                            ?.let(::listOf)
+                            .orEmpty()
+                    )
+                }
+                .start()
         } catch (exception: Exception) {
             failStart(exception)
             return
@@ -309,21 +322,13 @@ class FfmpegPlayerEngine(
         const val SAMPLE_RATE = 48_000
         const val MAX_ERROR_LENGTH = 8_000
 
-        fun findFfmpeg(): String {
-            System.getenv("VITUNE_FFMPEG")
-                ?.takeIf(String::isNotBlank)
-                ?.let(::File)
-                ?.takeIf(File::canExecute)
-                ?.let { return it.absolutePath }
-
-            val userHome = System.getProperty("user.home").orEmpty()
-            val workingDirectory = System.getProperty("user.dir").orEmpty()
-
-            return listOf(
-                "$workingDirectory/.toolchain/bin/ffmpeg",
-                "$userHome/.local/bin/ffmpeg",
-                "ffmpeg"
-            ).firstOrNull { it == "ffmpeg" || File(it).canExecute() } ?: "ffmpeg"
-        }
+        fun findFfmpeg(): String = ToolLocator.find(
+            envVar = "VITUNE_FFMPEG",
+            names = if (ToolLocator.isWindows) {
+                listOf("ffmpeg.exe", "ffmpeg")
+            } else {
+                listOf("ffmpeg")
+            }
+        ) ?: "ffmpeg"
     }
 }
