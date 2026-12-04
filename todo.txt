@@ -113,9 +113,11 @@ Local toolchain (temporary; safe to delete when builds are verified)
     queue/add/remove, nowPlaying Flow, state Flow, error Flow
     (play/pause/resume/stop/seek/state done; volume/queue/error Flow pending).
 [ ] Android: adapt existing PlayerService.kt/ExoPlayer behind PlayerEngine.
-[~] Desktop: implemented PlayerEngine with FFmpeg decode -> Java Sound PCM
-    (mpv/VLCJ were unavailable). Search + resolve verified, but googlevideo
-    returns 403 on media fetch, so end-to-end audio is still blocked.
+[x] Desktop: implemented PlayerEngine with FFmpeg decode -> Java Sound PCM
+    (mpv/VLCJ were unavailable). Search + stream resolve + playback verified.
+[x] Desktop stream resolver: yt-dlp sidecar (with Deno for JS challenges and
+    optional cookies.txt) produces fully streamable URLs; Innertube direct URL
+    remains as fallback. Without cookies YouTube may demand bot verification.
 [ ] Desktop audio: volume/normalization, gapless, media keys.
 [ ] Linux integration: MPRIS2 D-Bus adapter (org.mpris.MediaPlayer2.vitune).
 [ ] Windows integration: SMTC/media-key adapter (later phase).
@@ -162,8 +164,8 @@ Local toolchain (temporary; safe to delete when builds are verified)
     network/player tests pending).
 [ ] Android instrumented smoke test.
 [~] Desktop smoke test: play local file, play online stream, pause/next, MPRIS.
-    Done: window smoke test, live search, stream resolve. Blocked: online audio
-    fetch returns HTTP 403 from googlevideo.
+    Done: window smoke test, live search, stream resolve, online playback with
+    advancing position. Pause/next/MPRIS still pending.
 [ ] Manual test checklist per OS committed as TESTING.md.
 
 10. Documentation
@@ -183,8 +185,9 @@ Local toolchain (temporary; safe to delete when builds are verified)
 [ ] Migrate providers/lrclib to shared/network as proof of concept
     (network module currently wraps innertube + yt-dlp instead).
 [x] Create desktopApp Compose window (search UI + player bar, not just Hello).
-[~] Wire desktop PlayerEngine to real playback. mpv was unavailable, so this uses
-    FFmpeg + Java Sound. Blocked on googlevideo 403; next fix is client headers.
+[x] Wire desktop PlayerEngine to real playback. mpv was unavailable, so this uses
+    FFmpeg + Java Sound. yt-dlp resolves a stream that FFmpeg accepts; playback
+    position advances (verified with --play smoke test).
 [~] Verify no regression in the Android build after each step (`help` passes;
     full assembleDebug not run yet).
 [ ] Commit each sprint step on port/cross-platform; push to fork origin
@@ -200,9 +203,15 @@ Notes / decisions log
 - 2026-12-03: Added shared/core, shared/network, shared/player and desktopApp.
   Compose Desktop window launches; live YouTube Music search returns results;
   Innertube stream resolution returns a URL.
-- 2026-12-03: Playback blocked: FFmpeg gets HTTP 403 fetching the resolved
-  googlevideo URL. Likely needs the matching client User-Agent/headers or the
-  yt-dlp sidecar path. mpv/VLC were not installed, hence the FFmpeg engine.
+- 2026-12-03: Playback initially blocked: FFmpeg got HTTP 403 fetching the
+  resolved googlevideo URL. Root cause: Innertube URLs are range/PO-token
+  limited (only the first ~1 MiB streamed). mpv/VLC were not installed, hence
+  the FFmpeg engine.
+- 2026-12-04: Fixed playback. Desktop now resolves through yt-dlp + Deno
+  (for JS challenges) and an optional Netscape cookies.txt. Cookies for local
+  testing were exported from Brave to ~/.config/vitune/cookies.txt.
+  Environment: VITUNE_YTDLP, VITUNE_COOKIES, VITUNE_FFMPEG, VITUNE_YTDLP_DEBUG.
+  `--play=lofi` smoke test now reaches PLAYING with an advancing position.
 - 2026-12-04: Everything project-related lives in /home/tauseef-khan/git/web/ViTune.
   Toolchain size: .toolchain ~304 MB, .sdk ~2.8 GB (both gitignored, removable).
   Gradle distribution cache lives in ~/.gradle (shared, ~2.7 GB).

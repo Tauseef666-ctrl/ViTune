@@ -64,14 +64,19 @@ class InnertubeMusicService(
         val directUrl = directFormat?.url
             ?: response?.streamingData?.highestQualityFormat?.url
 
-        val url = directUrl ?: ytDlp.getAudioUrl(videoId)
+        // Direct Innertube URLs are frequently limited to the first megabyte
+        // (or rejected outright) unless a PO token is supplied. yt-dlp handles
+        // the JavaScript challenge and cookies, so prefer it when installed.
+        val resolvedUrl = ytDlp.getAudioUrl(videoId) ?: directUrl
             ?: error(
                 "No playable audio URL returned by YouTube. " +
-                    "Install yt-dlp or set VITUNE_YTDLP to enable the fallback resolver."
+                    "Install yt-dlp (and Deno) or set VITUNE_YTDLP to enable the resolver. " +
+                    "If YouTube asks you to confirm you are not a bot, provide a cookies.txt " +
+                    "via VITUNE_COOKIES or ~/.config/vitune/cookies.txt."
             )
 
         AudioStream(
-            url = url,
+            url = resolvedUrl,
             mimeType = directFormat?.mimeType,
             bitrate = directFormat?.bitrate ?: directFormat?.averageBitrate,
             contentLength = directFormat?.contentLength,

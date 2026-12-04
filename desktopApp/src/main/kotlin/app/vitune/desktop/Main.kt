@@ -57,6 +57,7 @@ import androidx.compose.ui.window.rememberWindowState
 import app.vitune.shared.core.model.Song
 import app.vitune.shared.core.model.formatDuration
 import app.vitune.shared.network.InnertubeMusicService
+import app.vitune.shared.network.YtDlp
 import app.vitune.shared.player.FfmpegPlayerEngine
 import app.vitune.shared.player.PlaybackState
 import kotlinx.coroutines.delay
@@ -94,6 +95,19 @@ fun main(args: Array<String>) {
                 val stream = InnertubeMusicService().resolveAudioStream(videoId).getOrThrow()
                 println("RESOLVE_OK ${stream.mimeType.orEmpty()} ${stream.bitrate ?: 0} ${stream.url.length}")
                 if (args.contains("--print-url")) println(stream.url)
+            }
+            return
+        }
+
+    args.firstOrNull { it.startsWith("--ytdlp=") }
+        ?.removePrefix("--ytdlp=")
+        ?.takeIf(String::isNotBlank)
+        ?.let { videoId ->
+            runCli {
+                val ytDlp = YtDlp()
+                println("YTDLP ${ytDlp.diagnostics}")
+                val url = ytDlp.getAudioUrl(videoId)
+                println(if (url != null) "YTDLP_OK ${url.take(80)}" else "YTDLP_NULL")
             }
             return
         }
