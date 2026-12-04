@@ -139,12 +139,13 @@ Local toolchain (temporary; safe to delete when builds are verified)
 [ ] Clean gradle/libs.versions.toml: remove AGP-only deps from shared modules.
 [x] Configure JDK toolchain (25, matching current gradle-daemon-jvm.properties).
 [~] Desktop packaging tasks:
-      - Linux: packageDeb target configured (not built/tested yet)
+      - Linux: packageDeb target configured; createDistributable builds and the
+        bundled ViTune binary passes the smoke test under Xvfb.
       - Windows: packageMsi target configured (not built/tested yet)
       - AppImage + Flatpak still pending
 [ ] Resources: icons for Windows/Linux/Android from existing mipmaps.
-[ ] Ensure `./gradlew :androidApp:assembleDebug` still works upstream-style
-    (module still named `app`; only `help` verified so far).
+[x] Ensure `./gradlew :app:assembleDebug` still works upstream-style.
+    app-debug.apk built successfully (~55 MB) with NDK/Chaquopy/QuickJS.
 
 8. CI/CD and releases
 ---------------------
@@ -188,8 +189,8 @@ Local toolchain (temporary; safe to delete when builds are verified)
 [x] Wire desktop PlayerEngine to real playback. mpv was unavailable, so this uses
     FFmpeg + Java Sound. yt-dlp resolves a stream that FFmpeg accepts; playback
     position advances (verified with --play smoke test).
-[~] Verify no regression in the Android build after each step (`help` passes;
-    full assembleDebug not run yet).
+[x] Verify no regression in the Android build after each step.
+    `./gradlew :app:assembleDebug` => BUILD SUCCESSFUL, APK produced.
 [ ] Commit each sprint step on port/cross-platform; push to fork origin
     (new shared modules and desktopApp are still uncommitted).
 
@@ -207,6 +208,10 @@ Notes / decisions log
   resolved googlevideo URL. Root cause: Innertube URLs are range/PO-token
   limited (only the first ~1 MiB streamed). mpv/VLC were not installed, hence
   the FFmpeg engine.
+- 2026-12-04: Android debug APK assembled successfully:
+  app/build/outputs/apk/debug/app-debug.apk (~55 MB).
+- 2026-12-04: Desktop `createDistributable` builds and the bundled ViTune
+  binary passes `--smoke-test` under Xvfb.
 - 2026-12-04: Fixed playback. Desktop now resolves through yt-dlp + Deno
   (for JS challenges) and an optional Netscape cookies.txt. Cookies for local
   testing were exported from Brave to ~/.config/vitune/cookies.txt.
